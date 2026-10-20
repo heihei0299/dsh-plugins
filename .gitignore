@@ -1,3 +1,5 @@
-# Agent instructions describe the workspace, not the product: they stay untracked.
-AGENTS.md
+# Only source code and README files are committed: every other document stays
+# untracked, including agent instructions and per-plugin notes.
+*.md
+!README.md
 node_modules/

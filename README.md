@@ -91,11 +91,6 @@ pnpm run verify:bundle
 
 `.agents/` 下存放本地专用技能（`dsh-compat-check`：DSH 升级或重装后核对插件与当前 dsh 的内部契约、跑插件单测并做一次活体委派验证），已被全局 gitignore 排除，不入库。
 
-## 提交约定
-
-- 不提交密钥、token、`.env`；`.key` / `.pem` / `.env*` 已在 `dsh-smartui/.gitignore` 中排除，`node_modules/` 与 `dist/` 同样不入库。
-- 各插件保持自包含：改动只影响自己目录，不跨插件共享代码或锁文件。
-
 ## License
 
 MIT。`dsh-smartui` 目录下有完整 [LICENSE](<dsh-smartui/LICENSE>)；`pin-subagent-model` 的许可声明见其 `package.json`。
