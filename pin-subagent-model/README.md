@@ -3,6 +3,9 @@
 Pin every delegated child Agent to one LLM route, independent of the parent
 Agent's current route and of any per-call model choice.
 
+It ships as a DSH plugin **bundle**: install it once, then enable or disable it
+in the WebUI plugin manager like any other plugin.
+
 ## Why
 
 In DeepSeek Harness a delegation call that omits `provider` / `model` makes the
@@ -28,27 +31,38 @@ pinned route.
 
 ## Install
 
-Load the file directly from a profile patch entry (no package manager needed):
-
-```yaml
-# ~/.dsh/profiles/web/cordis.patch.yml
-- insert:
-    - id: pin-subagent-model
-      name: "file:///home/shial/Project/dsh-plugins/pin-subagent-model/index.js"
-      config:
-        provider: cpa
-        model: cline-pass/deepseek-v4.1-flash
-        reasoningEffort: max
-        providers:
-          - spawn
-          - fork
-        onConflict: override
+```bash
+# Link the checkout into the profile (offline: pnpm must not reach a registry)
+dsh plugin --profile web add link:/home/shial/Project/dsh-plugins/pin-subagent-model --offline
 ```
 
-Profile patches reload live (`patchReload: live`), so the next delegation in a
-running session is already pinned; no restart is required.
+The same local path can be chosen from the WebUI plugin manager. Installation
+and every local build/test require explicit authorization.
+
+After installation the bundle shows up in **设置 → 插件** with its localized
+title, description and icon, together with an enable/disable switch:
+
+- **关闭**: the loader entry is disabled (written as `disabled: true` in the
+  profile's `cordis.patch.yml`); `subagents.startActivation` is restored and
+  children inherit routes again.
+- **开启**: the decoration is applied on the next reload; no DSH restart is
+  needed when the profile uses `patchReload: live`.
 
 ## Config
+
+The bundle layer registers only the entry id. The pin itself is profile
+configuration, so the same package serves any route — add an id-targeted
+override to the profile's `cordis.patch.yml` (`~/.dsh/profiles/web/`):
+
+```yaml
+- id: pin-subagent-model
+  config:
+    provider: cpa
+    model: cline-pass/deepseek-v4.1-flash
+    reasoningEffort: max
+    providers: [spawn, fork]
+    onConflict: override
+```
 
 | Key | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -57,6 +71,12 @@ running session is already pinned; no restart is required.
 | `reasoningEffort` | no | inherit / adapter default | pin the adapter effort as well |
 | `providers` | no | `['spawn', 'fork']` | subagent backends to pin |
 | `onConflict` | no | `'override'` | `'override'` rewrites a differing explicit request and logs a warning; `'reject'` throws instead |
+
+Without `provider` and `model` the plugin stays loaded, logs one warning
+(`pin-subagent-model: no provider/model configured …`) and pins nothing, so
+enabling it before configuring it cannot break the profile. Profile patches
+reload live (`patchReload: live`), so a config edit reaches the next delegation
+in a running session.
 
 ## Verify
 
@@ -71,7 +91,8 @@ zstd -dc ~/.dsh/sessions/<project>/<child-id>/session.v4.jsonl.zstd | sed -n 2p
 A decisive check: explicitly request a different allowed route in the
 delegation call. With the plugin mounted the descriptor still shows the pin,
 and the warning `pin-subagent-model: overriding requested child route ...` is
-logged.
+logged. Disable the plugin in the plugin manager, repeat the call, and the
+requested route is honoured again.
 
 ## Tradeoffs
 
@@ -80,11 +101,25 @@ logged.
   `fork` from `providers` to keep fork on the parent route.
 - The plugin decorates an instance method of the shared `subagents` service.
   That is the only seam that both runs before child-option resolution and needs
-  no preset edit; it is restored on dispose, so profile reloads do not stack
-  wrappers.
+  no preset edit; it is restored on dispose, so profile reloads and
+  enable/disable cycles do not stack wrappers.
 - The settings allowlist still advertises selectable models to the Agent.
   Combine with a single-entry allowlist (or `enabled: false`) if explicit
   choices should disappear from the tool schema entirely.
+- `engines.dsh` pins the manifest to the DSH version it was verified against
+  (`0.2.1-rc.2`). A runtime upgrade refuses the bundle until the version is
+  bumped or an exact-version exemption is granted, because the decorated
+  method is an internal contract.
+
+## Layout
+
+```
+index.js            entry (apply / inject / name) — the only runtime code
+cordis.patch.yml    bundle layer: inserts entry `pin-subagent-model`
+locale/{en,zh}.json plugin-manager card title and description
+assets/icon.svg     plugin-manager icon (exported as ./icon)
+test/               unit tests for the decoration and the bundle contract
+```
 
 ## Test
 

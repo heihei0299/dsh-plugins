@@ -92,7 +92,15 @@ test("restores the original method on dispose", async () => {
 	assert.equal(service.startActivation, original);
 });
 
-test("rejects a config without a provider or model", () => {
-	const ctx = fakeCtx(recordingService());
-	assert.throws(() => plugin.apply(ctx, { model: "x" }), /`provider` and `model` are required/);
+test("stays inactive and warns when no route is configured", () => {
+	const service = recordingService();
+	const original = service.startActivation;
+	const ctx = fakeCtx(service);
+	plugin.apply(ctx, { model: "x" });
+	assert.equal(service.startActivation, original);
+	assert.match(ctx.warnings[0], /no `provider`\/`model` configured/);
+});
+
+test("rejects an unusable onConflict value even without a route", () => {
+	assert.throws(() => plugin.apply(fakeCtx(recordingService()), { ...PIN, onConflict: "merge" }), /`onConflict` must be 'override' or 'reject'/);
 });

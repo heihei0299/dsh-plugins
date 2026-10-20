@@ -14,7 +14,8 @@
  * on the pinned route, without touching the agent preset that owns the
  * `subagent`/`subagent_fork` tool rows.
  *
- * Config:
+ * Config, normally an id-targeted override of the `pin-subagent-model` entry in
+ * the profile's `cordis.patch.yml`:
  * - `provider` (required) — LLM provider id for children.
  * - `model` (required) — model id for children.
  * - `reasoningEffort` (optional) — pin the adapter effort too; omit to keep
@@ -24,6 +25,10 @@
  *   route so the inherited conversation prefix stays cache-eligible.
  * - `onConflict` (optional) — `'override'` (default) rewrites a differing
  *   explicit request and logs it; `'reject'` throws instead.
+ *
+ * The bundle layer registers the entry without a route, so enabling it in the
+ * plugin manager before configuring it is safe: it logs one warning and pins
+ * nothing instead of failing the profile.
  */
 
 const DEFAULT_PROVIDERS = ["spawn", "fork"];
@@ -31,15 +36,16 @@ const DEFAULT_PROVIDERS = ["spawn", "fork"];
 /**
  * Validate the plugin config.
  * @param config - raw loader config.
- * @returns the normalized pin.
+ * @returns the normalized pin, or undefined while `provider`/`model` are unset.
+ * @throws when a supplied field has an unusable shape.
  */
 function readPin(config) {
 	const provider = typeof config?.provider === "string" ? config.provider.trim() : "";
 	const model = typeof config?.model === "string" ? config.model.trim() : "";
-	if (provider.length === 0 || model.length === 0) throw new Error("pin-subagent-model: `provider` and `model` are required non-empty strings");
+	if (config?.onConflict !== void 0 && config.onConflict !== "override" && config.onConflict !== "reject") throw new Error("pin-subagent-model: `onConflict` must be 'override' or 'reject'");
+	if (provider.length === 0 || model.length === 0) return void 0;
 	const effort = typeof config?.reasoningEffort === "string" ? config.reasoningEffort.trim() : "";
 	const providers = Array.isArray(config?.providers) && config.providers.length > 0 ? config.providers.map((name) => String(name)) : DEFAULT_PROVIDERS;
-	if (config?.onConflict !== void 0 && config.onConflict !== "override" && config.onConflict !== "reject") throw new Error("pin-subagent-model: `onConflict` must be 'override' or 'reject'");
 	return {
 		provider,
 		model,
@@ -88,6 +94,10 @@ const inject = ["subagents"];
  */
 function apply(ctx, config) {
 	const pin = readPin(config);
+	if (pin === void 0) {
+		ctx.logger?.warn?.("pin-subagent-model: no `provider`/`model` configured, so no child route is pinned. Set them on the `pin-subagent-model` entry in the profile's cordis.patch.yml.");
+		return;
+	}
 	const service = ctx.subagents;
 	const startActivation = service.startActivation;
 	if (typeof startActivation !== "function") throw new Error("pin-subagent-model: `subagents.startActivation` is unavailable");
