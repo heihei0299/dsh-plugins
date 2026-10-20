@@ -1,0 +1,3 @@
+# Agent instructions describe the workspace, not the product: they stay untracked.
+AGENTS.md
+node_modules/
