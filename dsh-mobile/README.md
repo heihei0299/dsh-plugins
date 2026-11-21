@@ -4,7 +4,7 @@
 
 ## 要求与安装
 
-需 Node ≥22、DSH `0.2.1-rc.2 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2` 与 pnpm。门禁不代表逐版验收：`0.2.2-rc.1` 做过桌面与 390×844 触屏冒烟，并静态核对了该版本客户端包的地标（`data-slot`、`data-composer-dock`、`data-row-key`、`aria-haspopup="tree"`）；`0.2.2-rc.2` 只做了静态地标核对（新增 `data-subagent-action`，子智能体弹层从 `tree` 变成 `dialog`）；真机触摸与登录态 GUI 验收仍待补。
+需 Node ≥22、DSH `0.2.1-rc.2 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.5` 与 pnpm。门禁不代表逐版验收：`0.2.2-rc.1` 做过桌面与 390×844 触屏冒烟，并静态核对了该版本客户端包的地标（`data-slot`、`data-composer-dock`、`data-row-key`、`aria-haspopup="tree"`）；`0.2.2-rc.2` 只做了静态地标核对（新增 `data-subagent-action`，子智能体弹层从 `tree` 变成 `dialog`）；`0.2.2-rc.5` 同样只做了静态地标核对（上述地标仍在该版本客户端包里）；真机触摸与登录态 GUI 验收仍待补。
 
 ```bash
 cd dsh-mobile

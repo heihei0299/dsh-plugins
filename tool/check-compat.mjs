@@ -472,6 +472,22 @@ export const CONTRACTS = [
 		pattern: /section\(section: PromptSection\): \(\) => void;/,
 		why: "插件用可撤销的提示词段教模型调用工具；方法改名会静默丢掉提示词"
 	},
+	{
+		id: "dsh-smartui: 批量执行入口",
+		pkg: "@deepseek-ai/dsh-tools",
+		file: "lib/types/executor.d.ts",
+		optional: true,
+		pattern: /execute\(input: ToolBatchInput\): Promise<ToolBatchResult>;/,
+		why: "0.2.2-rc.5 起一次模型步的调用按批进入执行器；入口改形会让集成测试的组合与真机批量路径脱节"
+	},
+	{
+		id: "dsh-smartui: 原生执行器插件",
+		pkg: "@deepseek-ai/dsh-tool-executor-native",
+		file: "lib/index.js",
+		optional: true,
+		pattern: /ctx\.tools\.setExecutor\(new NativeToolExecutor\(ctx\)\);/,
+		why: "rc.5 把执行从 tools 注册表拆成独立插件；包消失或不再 setExecutor 时，集成测试必须回退到 registry 的 mode"
+	},
 	// dsh-i-have-adhd 只依赖提示词段、Agent 识别与命令注册这三个稳定缝。
 	{
 		id: "dsh-i-have-adhd: systemPrompt.section",

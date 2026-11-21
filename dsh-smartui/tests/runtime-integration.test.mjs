@@ -24,7 +24,7 @@ import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const SUPPORTED_RUNTIMES = new Set(['0.2.1-rc.2', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2']);
+const SUPPORTED_RUNTIMES = new Set(['0.2.1-rc.2', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.5']);
 const TOOL_NAME = 'render_smart_ui';
 const hostEntry = new URL('../dist/host/index.js', import.meta.url);
 const roots = (process.env.DSH_TEST_RUNTIME_ROOT ?? '').split(delimiter).map(root => root.trim()).filter(Boolean);
@@ -69,12 +69,21 @@ for (const root of roots) {
     assert.equal(typeof Context, 'function', 'cordis exports its Context constructor');
     assert.equal(typeof prompt.renderPrompt, 'function', 'system-prompt exports renderPrompt');
 
-    // A bare context carries nothing: the two services the Host injects come
-    // from the runtime under test, not from this repository.
+    // 0.2.2-rc.5 moved execution out of the registry: `tools` no longer accepts a
+    // `mode` (its schema is `z.never()` there) and the native executor became its
+    // own plugin. Mount whichever shape the runtime under test ships.
+    const executorModule = await importIn(root, '@deepseek-ai/dsh-tool-executor-native').catch(() => null);
+
+    // A bare context carries nothing: the services the Host injects come from
+    // the runtime under test, not from this repository.
     const ctx = new Context();
     const promptFork = await ctx.plugin(prompt.default, {});
-    const toolsFork = await ctx.plugin(ToolRuntime, { mode: 'native' });
+    const toolsFork = await ctx.plugin(ToolRuntime, executorModule === null ? { mode: 'native' } : {});
+    const executorFork = executorModule === null
+      ? null
+      : await ctx.plugin({ inject: executorModule.inject, apply: executorModule.apply });
     t.after(async () => {
+      await executorFork?.dispose();
       await toolsFork.dispose();
       await promptFork.dispose();
     });
@@ -99,24 +108,40 @@ for (const root of roots) {
     assert.match(prompt.renderPrompt(await ctx.systemPrompt.assemble()), new RegExp(TOOL_NAME));
 
     const signal = new AbortController().signal;
-    const result = await ctx.tools.execute({ callId: 'smartui-1', name: TOOL_NAME, arguments: { document }, signal });
+    // rc.5 dispatches a whole model step through the executor; older runtimes
+    // dispatch one call at a time through the registry.
+    const runTool = async (callId, args) => {
+      if (executorModule === null) return ctx.tools.execute({ callId, name: TOOL_NAME, arguments: args, signal });
+      const batch = await ctx.tools.execute({
+        calls: [{ id: callId, name: TOOL_NAME, arguments: JSON.stringify(args) }],
+        signal,
+      });
+      assert.equal(batch.results.length, 1, 'one settled outcome per input call');
+      assert.equal(batch.results[0].callId, callId);
+      return batch.results[0].result;
+    };
+    const result = await runTool('smartui-1', { document });
 
     assert.equal(result.isError, false, 'the pipeline accepts a valid document');
     assert.deepEqual(result.value, document);
     assert.deepEqual(result.meta, { smartui: document }, 'presentationMeta reaches the result meta');
     assert.match(JSON.stringify(result.content), /Runtime integration summary/);
     assert.match(JSON.stringify(result.content), new RegExp(`${document.blocks.length} blocks`));
-    assert.deepEqual(ctx.tools.executionMode({ callId: 'smartui-2', name: TOOL_NAME, arguments: { document }, signal }), { kind: 'parallel' });
+    if (executorModule === null) {
+      assert.deepEqual(ctx.tools.executionMode({ callId: 'smartui-2', name: TOOL_NAME, arguments: { document }, signal }), { kind: 'parallel' });
+    } else {
+      // rc.5 keeps the classifier on the tool definition and schedules inside the
+      // executor, so the service no longer exposes executionMode().
+      assert.equal(ctx.tools.get(TOOL_NAME)?.isConcurrencySafe?.({ document }), true, 'the tool still opts into parallel scheduling');
+    }
 
-    const rejected = await ctx.tools.execute({
-      callId: 'smartui-3', name: TOOL_NAME, arguments: { document: { ...document, extra: true } }, signal,
-    });
+    const rejected = await runTool('smartui-3', { document: { ...document, extra: true } });
     assert.equal(rejected.isError, true, 'the registry rejects an undeclared document field');
     assert.match(JSON.stringify(rejected.content), /additionalProperties/);
 
     enabled = false;
     assert.match(prompt.renderPrompt(await ctx.systemPrompt.assemble()), /disabled/);
-    const disabled = await ctx.tools.execute({ callId: 'smartui-4', name: TOOL_NAME, arguments: { document }, signal });
+    const disabled = await runTool('smartui-4', { document });
     assert.equal(disabled.isError, true, 'the live Volatile config gates execution');
     assert.match(JSON.stringify(disabled.content), /disabled/);
 
