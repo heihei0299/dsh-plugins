@@ -17,6 +17,7 @@ import {
 	evaluateEngines,
 	exitCodeFor,
 	loadAppBoot,
+	ownedPluginDirs,
 	parseArgs,
 	pluginDirs,
 	readJson,
@@ -173,10 +174,14 @@ test("every contract still matches the installed dsh", { skip: skipWithoutDsh },
 test("the real app-boot accepts every manifest and rejects unverified runtimes", { skip: skipWithoutDsh }, async () => {
 	const appBoot = await loadAppBoot(dshRoot);
 	const runtime = appBoot.getDshRuntimeVersion();
+	const owned = new Set(ownedPluginDirs());
 	for (const dir of pluginDirs()) {
 		const label = dir.split("/").pop();
 		const manifest = readJson(join(dir, "package.json"));
 		assert.equal(appBoot.evaluatePluginCompatibility(manifest, {}), undefined, `${label} 被 dsh ${runtime} 拒绝`);
+		// Linked upstreams carry their own range policy; only manifests written
+		// here can be held to "reject every unverified runtime".
+		if (!owned.has(dir)) continue;
 		for (const other of UNVERIFIED) {
 			assert.notEqual(
 				appBoot.evaluatePluginCompatibility(manifest, {}, other),

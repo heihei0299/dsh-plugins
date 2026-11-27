@@ -31,7 +31,7 @@
  * list and one evaluation path, not two.
  */
 import { execFileSync, execSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1101,6 +1101,21 @@ export function pluginDirs(root = repoRoot) {
 		.filter((name) => !name.startsWith(".") && name !== "node_modules")
 		.map((name) => join(root, name))
 		.filter((path) => statSync(path).isDirectory() && existsSync(join(path, "package.json")));
+}
+
+/**
+ * Plugin directories this repository authors, as opposed to the directory
+ * symlinks that reference upstream checkouts.
+ *
+ * The two sets only share one check: the installed dsh must accept both
+ * manifests. How narrowly a version range is written is not ours to decide for
+ * a linked upstream — its `engines.dsh` follows that project's own policy, so
+ * an invariant about rejecting unverified runtimes belongs to the owned set.
+ * @param root - repository root.
+ * @returns absolute plugin directories written in this repository.
+ */
+export function ownedPluginDirs(root = repoRoot) {
+	return pluginDirs(root).filter((path) => !lstatSync(path).isSymbolicLink());
 }
 
 /**
