@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "REA 预设",
+    "description": "以 claude-code 预设为基准复制，并接入 REA 逆向分析 MCP 服务的会话预设"
+  },
+  "ui": {}
+}

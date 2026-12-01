@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "REA preset",
+    "description": "Agent preset cloned from the claude-code preset with the REA reverse-engineering MCP server attached"
+  },
+  "ui": {}
+}
