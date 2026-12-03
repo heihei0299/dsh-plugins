@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Search digest">
+  <rect x="2" y="2" width="44" height="44" rx="10" fill="#1e293b"/>
+  <g stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round">
+    <path d="M12 14h13"/>
+    <path d="M12 21h19"/>
+    <path d="M12 28h10"/>
+    <path d="M12 35h8"/>
+  </g>
+  <g fill="none" stroke="#f59e0b" stroke-width="2.6">
+    <circle cx="31" cy="30" r="5.5"/>
+    <path d="M35 34l4 4" stroke-linecap="round"/>
+  </g>
+</svg>

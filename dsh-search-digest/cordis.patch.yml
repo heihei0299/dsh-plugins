@@ -1,0 +1,42 @@
+# The layer applied when a profile lists this bundle.
+# Install: dsh plugin --profile <name> add link:<this directory>
+#
+# The row is inserted at the top level on purpose: a preset row would give the
+# provider to one agent preset only, so the digest would silently disappear
+# whenever the operator switched preset.
+#
+# This plugin registers a SEARCH PROVIDER, not a tool. Point dsh-web at it:
+#   - id: web
+#     config:
+#       searchProvider: search-digest
+# Every web_search then returns a digested overview, with no extra tool.
+#
+# Configuration (every key is optional and falls back to the default below):
+#   digest            - false forwards the wrapped provider's result untouched
+#   webProviderId     - this provider's id in the web registry (remount to change)
+#   baseProviderId    - the search provider being wrapped
+#   provider          - LLM provider route id used for the digest call
+#   model             - model id within `provider`
+#   reasoningEffort   - reasoning effort id the routed model declares; empty = default
+#   maxSnippetChars   - characters of each source snippet sent to the model
+#   maxWords          - length target stated in the digest prompt
+#   maxOutputTokens   - token cap for the digest call; reasoning models need headroom
+#   llmTimeoutMs      - deadline for the digest call alone
+#
+# The values below are only the initial ones: every field is volatile, so the
+# settings page edits them in place and a saved change applies to the next
+# search without remounting the plugin.
+- insert:
+    - id: search-digest
+      name: dsh-search-digest
+      config:
+        digest: true
+        webProviderId: search-digest
+        baseProviderId: modsearch
+        provider: magpie
+        model: opencode-go/hy4-flash
+        reasoningEffort: ''
+        maxSnippetChars: 320
+        maxWords: 220
+        maxOutputTokens: 2000
+        llmTimeoutMs: 30000

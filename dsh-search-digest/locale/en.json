@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Search digest",
+    "description": "Adds a search provider that wraps another one: the query is forwarded unchanged, and the provider overview is replaced with a focused, source-indexed digest from one model call, falling back to the wrapped provider's own overview when that call fails."
+  }
+}
