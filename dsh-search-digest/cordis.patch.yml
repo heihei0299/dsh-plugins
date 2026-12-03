@@ -5,20 +5,28 @@
 # provider to one agent preset only, so the digest would silently disappear
 # whenever the operator switched preset.
 #
-# This plugin registers a SEARCH PROVIDER, not a tool. Point dsh-web at it:
+# This plugin registers a SEARCH PROVIDER and a FETCH PROVIDER, not tools.
+# Point dsh-web at both:
 #   - id: web
 #     config:
 #       searchProvider: search-digest
-# Every web_search then returns a digested overview, with no extra tool.
+#       fetchProvider: search-digest
+# Every web_search then returns a digested overview, and every web_fetch a
+# digest prepended to the page text, with no extra tool.
 #
 # Configuration (every key is optional and falls back to the default below):
-#   digest            - false forwards the wrapped provider's result untouched
-#   webProviderId     - this provider's id in the web registry (remount to change)
-#   baseProviderId    - the search provider being wrapped
+#   digest            - false forwards the wrapped search result untouched
+#   digestFetch       - false forwards the wrapped page untouched
+#   webProviderId     - the search provider's id in the web registry (remount to change)
+#   fetchProviderId   - the fetch provider's id; keep it distinct from upstream ids
+#                       such as modsearch and http-proxy
+#   baseProviderId    - the provider being wrapped, for both search and fetch
 #   provider          - LLM provider route id used for the digest call
 #   model             - model id within `provider`
 #   reasoningEffort   - reasoning effort id the routed model declares; empty = default
 #   maxSnippetChars   - characters of each source snippet sent to the model
+#   maxFetchChars     - characters of page text kept after the digest (0 = none)
+#   maxFetchInputChars- characters of page text sent to the digest call
 #   maxWords          - length target stated in the digest prompt
 #   maxOutputTokens   - token cap for the digest call; reasoning models need headroom
 #   llmTimeoutMs      - deadline for the digest call alone
@@ -31,12 +39,16 @@
       name: dsh-search-digest
       config:
         digest: true
+        digestFetch: true
         webProviderId: search-digest
+        fetchProviderId: page-digest
         baseProviderId: modsearch
         provider: magpie
         model: opencode-go/hy4-flash
         reasoningEffort: ''
         maxSnippetChars: 320
+        maxFetchChars: 4000
+        maxFetchInputChars: 12000
         maxWords: 220
         maxOutputTokens: 2000
         llmTimeoutMs: 30000

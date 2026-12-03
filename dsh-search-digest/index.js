@@ -1,6 +1,7 @@
-/** Entry: register a search provider that digests what the wrapped provider returns. */
+/** Entry: register search and fetch providers that digest what the wrapped providers return. */
 
 import { resolveConfig } from './src/config.js'
+import { createDigestFetchProvider } from './src/fetch-provider.js'
 import { createDigestProvider } from './src/provider.js'
 
 export { Config } from './src/config.js'
@@ -9,8 +10,9 @@ export const name = 'search-digest'
 export const inject = ['web', 'llm']
 
 /**
- * Register the provider. The id is fixed at mount time because it is the
- * registry key; changing it in settings takes effect after a remount.
+ * Register both providers. The id is fixed at mount time because it is the
+ * registry key; changing it in settings takes effect after a remount. Search
+ * and fetch live in separate registries, so one id serves both.
  * @param ctx - context exposing the web seam and the LLM runtime.
  * @param config - row configuration; every key falls back to a default.
  */
@@ -30,9 +32,14 @@ export function apply(ctx, config) {
       return resolveConfig(config)
     },
   }
-  const provider = createDigestProvider(services)
+  const search = createDigestProvider(services)
+  const fetch = createDigestFetchProvider(services)
   ctx.effect(
-    () => ctx.web.registerSearchProvider(provider),
-    `search-digest: register search provider ${provider.id}`,
+    () => ctx.web.registerSearchProvider(search),
+    `search-digest: register search provider ${search.id}`,
+  )
+  ctx.effect(
+    () => ctx.web.registerFetchProvider(fetch),
+    `search-digest: register fetch provider ${fetch.id}`,
   )
 }

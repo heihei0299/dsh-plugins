@@ -2,9 +2,12 @@
 
 English | [中文](README.zh.md)
 
-Registers a **search provider** that wraps an existing one: the query is forwarded unchanged, and the returned overview is replaced with a focused, source-indexed digest produced by **one auxiliary model call**.
+Registers a **search provider** and a **fetch provider**, each wrapping an existing provider: the query or URL is forwarded unchanged, and the returned overview or page text is replaced with a digest from **one auxiliary model call**.
 
-Because it lives at the provider layer, the native `web_search` already returns that digest in its `content`. No extra tool appears in the tool list, and the model does not have to decide which search tool to use.
+- Search: the provider overview becomes a cited, source-indexed digest.
+- Fetch: the page text is compressed, with **the digest first and the page text after it**, clipped to a configurable cap.
+
+Because both live at the provider layer, the native `web_search` and `web_fetch` already return that content. No extra tools appear in the list, and the model does not have to decide which tool to use.
 
 ## Why not a tool
 
@@ -23,11 +26,11 @@ The host's tool registry is a unique-name table as well: registering a second `w
 
 ## Provider contract
 
-Registered through `ctx.web.registerSearchProvider()`, id `search-digest` by default. Upstream currently occupies `modsearch`, `bing` and `http-proxy`; none collide.
+Registered through `ctx.web.registerSearchProvider()` for search and `ctx.web.registerFetchProvider()` for fetching. The two registries are separate, and each provider keeps its own name: `webProviderId` (`search-digest` by default) for search, `fetchProviderId` (`page-digest`) for fetch. Upstream occupies `modsearch`, `bing` and `http-proxy`; none of those collide with either.
 
 | Member | Value |
 | --- | --- |
-| `id` | `webProviderId`, default `search-digest` (registry key; changing it needs a remount) |
+| `id` | `webProviderId` (default `search-digest`) for search, `fetchProviderId` (default `page-digest`) for fetch |
 | `title` / `description` | Fixed display strings |
 | `available()` | Always `true` |
 | `search(request, signal)` | Forwards to `baseProviderId`, replaces `content` on a successful digest, otherwise returns the wrapped result |
@@ -42,32 +45,36 @@ dsh plugin --profile web add "link:$PWD" --offline
 
 Plain JavaScript, no build step, no `pnpm install`. The bundle patch inserts the row at the **top level**: a preset row would cover one preset only.
 
-Two wiring steps are both required:
+Wiring is required, and both rows matter:
 
 1. The plugin row exists and is enabled: `dsh --profile <name> --dump-config | grep search-digest`.
-2. `dsh-web` points its search at this provider:
+2. `dsh-web` points search and fetch at this provider:
 
 ```yaml
 - id: web
   name: "@deepseek-ai/dsh-web"
   config:
     searchProvider: search-digest
-    fetchProvider: modsearch
+    fetchProvider: page-digest
 ```
 
-A profile with `patchReload: live` applies the change without a restart.
+A profile with `patchReload: live` applies configuration changes without a restart, but **plugin JavaScript changes still need a dsh reload** -- the config is hot, the code is not.
 
 ## Configuration
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `digest` | `true` | `false` forwards the wrapped result untouched |
-| `webProviderId` | `search-digest` | This provider's id in the web registry; remount to change |
-| `baseProviderId` | `modsearch` | The search provider being wrapped |
+| `digest` | `true` | Search digest switch |
+| `digestFetch` | `true` | Page digest switch |
+| `webProviderId` | `search-digest` | The search provider's id; remount to change |
+| `fetchProviderId` | `page-digest` | The fetch provider's id; distinct from upstream `modsearch` and `http-proxy` |
+| `baseProviderId` | `modsearch` | The provider being wrapped, for search and fetch alike |
 | `provider` | `magpie` | LLM provider route used for the digest call |
 | `model` | `opencode-go/hy4-flash` | Model id within `provider` |
 | `reasoningEffort` | empty | Reasoning effort id; empty = the model's default |
 | `maxSnippetChars` | `320` | Characters of each source snippet sent to the model |
+| `maxFetchChars` | `4000` | Page text kept after the digest; 0 = digest only |
+| `maxFetchInputChars` | `12000` | Page text sent to the digest call |
 | `maxWords` | `220` | Length target stated in the digest prompt |
 | `maxOutputTokens` | `2000` | Token cap for the digest call; reasoning models need headroom |
 | `llmTimeoutMs` | `30000` | Deadline for the digest call alone (1s–110s) |
@@ -78,14 +85,16 @@ Do not drop `maxOutputTokens` to 700: a reasoning model (`hy4-flash` at `high`, 
 
 ## Limits
 
-- Every search pays one extra model call in latency and tokens. That is the price of a synthesis.
-- The digest sees titles and snippets only; a provider that returns bare URLs gives the model nothing, and it says so.
+- Every search and every fetch pays one extra model call in latency and tokens.
+- The search digest sees titles and snippets only; a provider that returns bare URLs gives the model nothing, and it says so.
+- The page digest sees the extracted text; when `body.kind` is `html` the model reads raw markup.
+- `read_page` belongs to modsearch and does not go through `fetchProvider`, so it is not covered.
 - Search results and digests are untrusted external data; the plugin never treats returned text as instructions.
 
 ## Verifying
 
 ```bash
-node --test test/                  # 21 unit tests: config, prompt input, LLM stream, delegation and fallback
+node --test test/                  # 29 unit tests: config, prompt input, LLM stream, search and fetch delegation and fallback
 ```
 
 The tests use provider and LLM stubs and therefore prove the contract, **not** the live wiring — whether the row mounted, whether `searchProvider` points here, whether the real provider answers. After installing, run one real search and check that `content` is a numbered digest.

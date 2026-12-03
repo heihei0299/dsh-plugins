@@ -115,22 +115,34 @@ window.__ModuleLoader__.load({
 
       return h('div', null,
         h('p', { style: { marginTop: 0, opacity: 0.75, fontSize: 13 } },
-          '这些值决定搜索结果摘要用哪个模型。列表来自当前 profile 已注册的路由。'),
+          '这些值决定搜索摘要与网页摘要用哪个模型。列表来自当前 profile 已注册的路由。'),
         catalog.error === undefined ? null : h('p', { style: { color: '#b45309', fontSize: 13 } },
           `模型目录读取失败，已退回手填：${catalog.error}`),
-        label('启用摘要 digest',
+        label('启用搜索摘要 digest',
           h('input', {
             type: 'checkbox',
             checked: value.digest !== false,
             onChange: event => write('digest', event.target.checked),
           })),
-        label('本 provider 的注册 id（webProviderId，改完需重挂插件）',
+        label('启用网页摘要 digestFetch',
+          h('input', {
+            type: 'checkbox',
+            checked: value.digestFetch !== false,
+            onChange: event => write('digestFetch', event.target.checked),
+          })),
+        label('搜索 provider 的注册 id（webProviderId，改完需重挂插件）',
           h('input', {
             style: selectStyle,
             defaultValue: value.webProviderId,
             onBlur: event => write('webProviderId', event.target.value),
           })),
-        label('被包装的搜索 provider（baseProviderId）',
+        label('抓取 provider 的注册 id（fetchProviderId，改完需重挂插件）',
+          h('input', {
+            style: selectStyle,
+            defaultValue: value.fetchProviderId,
+            onBlur: event => write('fetchProviderId', event.target.value),
+          })),
+        label('被包装的 provider（baseProviderId）',
           h('input', {
             style: selectStyle,
             defaultValue: value.baseProviderId,
@@ -177,6 +189,16 @@ window.__ModuleLoader__.load({
           h(NumberField, {
             value: value.maxSnippetChars, min: 80, max: 4000,
             onChange: next => write('maxSnippetChars', next),
+          })),
+        label('网页保留原文上限 maxFetchChars（0 = 只留摘要）',
+          h(NumberField, {
+            value: value.maxFetchChars, min: 0, max: 200000,
+            onChange: next => write('maxFetchChars', next),
+          })),
+        label('网页送进摘要的正文上限 maxFetchInputChars',
+          h(NumberField, {
+            value: value.maxFetchInputChars, min: 500, max: 400000,
+            onChange: next => write('maxFetchInputChars', next),
           })),
         label('摘要字数上限 maxWords',
           h(NumberField, {

@@ -40,19 +40,21 @@ function normalizeSources(sources) {
 }
 
 /**
- * Read the wrapped provider out of the web runtime's own registry.
+ * Read a wrapped provider out of the web runtime's own registries.
  * @param web - the host web service.
  * @param id - the provider id to wrap.
+ * @param kind - which registry to read; the two are separate maps.
  * @returns the provider instance.
- * @throws {Error} when the id is not registered.
+ * @throws {Error} when the id is not registered for that capability.
  */
-function wrappedProvider(web, id) {
-  const registry = web?.searchProviders
+export function wrappedProvider(web, id, kind = 'search') {
+  const registry = kind === 'fetch' ? web?.fetchProviders : web?.searchProviders
+  const method = kind === 'fetch' ? 'fetch' : 'search'
   const provider = registry instanceof Map ? registry.get(id) : undefined
-  if (provider === undefined || typeof provider.search !== 'function') {
+  if (provider === undefined || typeof provider[method] !== 'function') {
     const known = registry instanceof Map ? [...registry.keys()].join(', ') : 'none'
     throw new Error(
-      `dsh-search-digest cannot wrap search provider "${id}" (registered: ${known})`,
+      `dsh-search-digest cannot wrap ${kind} provider "${id}" (registered: ${known})`,
     )
   }
   return provider

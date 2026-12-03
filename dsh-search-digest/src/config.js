@@ -6,11 +6,14 @@ import z from '@deepseek-ai/schemastery'
 export const DEFAULTS = Object.freeze({
   digest: true,
   webProviderId: 'search-digest',
+  fetchProviderId: 'page-digest',
   baseProviderId: 'modsearch',
   provider: 'magpie',
   model: 'opencode-go/hy4-flash',
   reasoningEffort: '',
   maxSnippetChars: 320,
+  maxFetchChars: 4000,
+  maxFetchInputChars: 12000,
   maxWords: 220,
   maxOutputTokens: 2000,
   llmTimeoutMs: 30000,
@@ -27,11 +30,22 @@ export const Config = z.object({
     .default(DEFAULTS.digest)
     .description('关掉后本 provider 只透传底层搜索结果，不做摘要')
     .volatile(),
+  digestFetch: z
+    .boolean()
+    .default(DEFAULTS.digestFetch)
+    .description('关掉后本 fetch provider 只透传底层页面内容，不做摘要')
+    .volatile(),
   webProviderId: z
     .string()
     .min(1)
     .default(DEFAULTS.webProviderId)
-    .description('本 provider 在 web 注册表里的 id；改完需要重挂插件')
+    .description('搜索 provider 在 web 注册表里的 id；改完需要重挂插件')
+    .volatile(),
+  fetchProviderId: z
+    .string()
+    .min(1)
+    .default(DEFAULTS.fetchProviderId)
+    .description('抓取 provider 在 web 注册表里的 id；与上游 modsearch、http-proxy 不同名')
     .volatile(),
   baseProviderId: z
     .string()
@@ -63,6 +77,22 @@ export const Config = z.object({
     .max(2000)
     .default(DEFAULTS.maxSnippetChars)
     .description('每个来源送去摘要的片段字符数')
+    .volatile(),
+  maxFetchChars: z
+    .number()
+    .step(1)
+    .min(0)
+    .max(200000)
+    .default(DEFAULTS.maxFetchChars)
+    .description('摘要之后保留的原文上限（字符）；0 表示只留摘要')
+    .volatile(),
+  maxFetchInputChars: z
+    .number()
+    .step(1)
+    .min(500)
+    .max(400000)
+    .default(DEFAULTS.maxFetchInputChars)
+    .description('整页正文送进摘要调用前的截断长度')
     .volatile(),
   maxWords: z
     .number()
@@ -161,12 +191,16 @@ export function resolveConfig(config) {
   const raw = config ?? {}
   return Object.freeze({
     digest: pick(raw, 'digest') !== false,
+    digestFetch: pick(raw, 'digestFetch') !== false,
     webProviderId: requiredText('webProviderId', pick(raw, 'webProviderId')),
+    fetchProviderId: requiredText('fetchProviderId', pick(raw, 'fetchProviderId')),
     baseProviderId: requiredText('baseProviderId', pick(raw, 'baseProviderId')),
     provider: requiredText('provider', pick(raw, 'provider')),
     model: requiredText('model', pick(raw, 'model')),
     reasoningEffort: optionalEffort(pick(raw, 'reasoningEffort')),
     maxSnippetChars: boundedInteger('maxSnippetChars', pick(raw, 'maxSnippetChars'), 40, 2000),
+    maxFetchChars: boundedInteger('maxFetchChars', pick(raw, 'maxFetchChars'), 0, 200000),
+    maxFetchInputChars: boundedInteger('maxFetchInputChars', pick(raw, 'maxFetchInputChars'), 500, 400000),
     maxWords: boundedInteger('maxWords', pick(raw, 'maxWords'), 40, 600),
     maxOutputTokens: boundedInteger('maxOutputTokens', pick(raw, 'maxOutputTokens'), 64, 8000),
     llmTimeoutMs: boundedInteger('llmTimeoutMs', pick(raw, 'llmTimeoutMs'), 1000, 110000),
