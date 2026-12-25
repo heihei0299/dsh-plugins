@@ -51,7 +51,7 @@
 
 ## 安装
 
-需要 `dsh`（DSH `0.2.2-rc.1`、`0.2.2-rc.2` 或 `0.2.2-rc.5`）与 Node ≥ 22。在插件目录里：
+需要 `dsh`（DSH `0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.5` 或 `0.3.0-rc.2`）与 Node ≥ 22。在插件目录里：
 
 ```bash
 dsh plugin --profile web add "link:$PWD" --offline

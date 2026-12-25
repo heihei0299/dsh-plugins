@@ -33,7 +33,7 @@
 import { execFileSync, execSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** Repository root: this file lives in <root>/scripts. */
@@ -272,11 +272,10 @@ export const CONTRACTS = [
 	},
 	{
 		id: "dsh-mobile: 宽表格 class",
-		pkg: "@deepseek-ai/dsh-web-frontend",
-		dir: "dist/assets",
-		match: /^index-.*\.js$/,
+		pkg: "@deepseek-ai/dsh-client-ui-primitives",
+		file: "lib/client.js",
 		pattern: /md-table-wide/,
-		why: "4 列以上表格在触屏上没有 hover，必须由插件改回可横向滚动；class 改名会让宽表格再次无法滑动"
+		why: "0.3.0 起宽表格渲染从打包后的 dsh-web-frontend 移到 dsh-client-ui-primitives；4 列以上表格在触屏上没有 hover，必须由插件改回可横向滚动，class 改名会让宽表格再次无法滑动"
 	},
 	{
 		id: "dsh-mobile: 动效时长 token",
@@ -423,25 +422,32 @@ export const CONTRACTS = [
 		why: "入口只从配置的对外根推导跳转目标；方法改名或换层会让 /lan 永久 503"
 	},
 	{
-		id: "dsh-lan-connect: connection 信任检查",
+		id: "dsh-lan-connect: connection.admit 信任检查",
 		pkg: "@deepseek-ai/dsh-client-connection",
 		file: "lib/types/rpc-host.d.ts",
-		pattern: /requestRejection\(request: ConnectionTrustRequest\): ConnectionRequestRejection;/,
-		why: "插件先跑原生 Host/Origin 检查再决定是否发 303；方法改名会让入口 fail closed 成 503"
+		pattern: /admit\(request: ConnectionTrustRequest\): PeerAdmission;/,
+		why: "插件先跑原生 admit（含 Host/Origin 检查和凭据验证）再决定是否发 303；方法改名会让入口 fail closed 成 503"
 	},
 	{
 		id: "dsh-lan-connect: 拒绝状态语义",
 		pkg: "@deepseek-ai/dsh-client-connection",
 		file: "lib/types/rpc.d.ts",
-		pattern: /export type ConnectionRequestRejection = 401 \| 403 \| undefined;/,
-		why: "插件只把 401（信任通过但无登录态）视作可放行、403 直接拒绝，其它状态 fail closed；新增状态会改变安全语义"
+		pattern: /export type PeerAdmission = \{[\s\S]{0,120}?readonly rejection: 401 \| 403 \| 503;/,
+		why: "插件只把 401（信任通过但无登录态）视作可放行、403 直接拒绝、503 与其它状态 fail closed；新增状态会改变安全语义"
 	},
 	{
-		id: "dsh-lan-connect: connection.authenticatedUrl",
-		pkg: "@deepseek-ai/dsh-client-connection",
-		file: "lib/types/rpc-host.d.ts",
-		pattern: /authenticatedUrl\(baseUrl: string\): string;/,
-		why: "303 Location 由原生方法签发；插件只校验 token 参数存在且唯一，不自己发 Cookie"
+		id: "dsh-lan-connect: 原生登录 URL 贡献",
+		pkg: "@deepseek-ai/dsh-host-authentication-token",
+		file: "lib/index.js",
+		pattern: /authenticatedUrl\(baseUrl\)/,
+		why: "0.3.0 起 303 Location 由原生 webserver/entry-url 收集 BrowserAuth.authenticatedUrl；插件只校验同 origin/path 且 token 唯一，不自己发 Cookie"
+	},
+	{
+		id: "dsh-lan-connect: webserver/entry-url 事件",
+		pkg: "@deepseek-ai/dsh-host-webserver",
+		file: "lib/types/index.d.ts",
+		pattern: /'webserver\/entry-url'\(baseUrl: string, entries: WebEntryUrl\[\]\): void;/,
+		why: "插件通过该事件向原生 Token 提供程序索取登录 URL；事件改名或改签后 /lan 永久 503"
 	},
 	// dsh-smartui 的 Host 半边注册工具与提示词段，Client 半边只使用公开对象。
 	{
@@ -455,7 +461,7 @@ export const CONTRACTS = [
 		id: "dsh-smartui: tools.register",
 		pkg: "@deepseek-ai/dsh-tools",
 		file: "lib/types/index.d.ts",
-		pattern: /register\(definition: ToolDefinition, options\?: ToolRegistrationOptions\): \(\) => void;/,
+		pattern: /register\(tool: ToolDefinition\): \(\) => void;/,
 		why: "Host 半边用 ctx.tools.register 注册 render_smart_ui 并靠 disposer 撤销"
 	},
 	{
@@ -475,10 +481,10 @@ export const CONTRACTS = [
 	{
 		id: "dsh-smartui: 批量执行入口",
 		pkg: "@deepseek-ai/dsh-tools",
-		file: "lib/types/executor.d.ts",
+		file: "lib/types/index.d.ts",
 		optional: true,
 		pattern: /execute\(input: ToolBatchInput\): Promise<ToolBatchResult>;/,
-		why: "0.2.2-rc.5 起一次模型步的调用按批进入执行器；入口改形会让集成测试的组合与真机批量路径脱节"
+		why: "0.2.2-rc.5 起一次模型步的调用按批进入执行器；0.3.0 起 execute 收归 ToolsService；入口改形会让集成测试的组合与真机批量路径脱节"
 	},
 	{
 		id: "dsh-smartui: 原生执行器插件",
@@ -514,8 +520,8 @@ export const CONTRACTS = [
 		id: "dsh-i-have-adhd: SessionHeader.origin/delegationDepth",
 		pkg: "@deepseek-ai/dsh-session",
 		file: "lib/types/types.d.ts",
-		pattern: /readonly origin\?: 'subagent';[\s\S]{0,400}?readonly delegationDepth\?: number;/,
-		why: "子代理识别依赖这两个持久字段；改名会让风格规则进入委派报告"
+		pattern: /export type SessionOrigin = [^;]*'subagent'[^;]*;[\s\S]*?readonly origin\?: SessionOrigin;[\s\S]{0,400}?readonly delegationDepth\?: number;/,
+		why: "子代理识别依赖 origin 的 'subagent' 取值与 delegationDepth 这两个持久字段；改名会让风格规则进入委派报告"
 	},
 	{
 		id: "dsh-i-have-adhd: commands.register",
@@ -635,8 +641,8 @@ export const CONTRACTS = [
 		id: "mcp-skill-manager: tools.definitions",
 		pkg: "@deepseek-ai/dsh-tools",
 		file: "lib/types/index.d.ts",
-		pattern: /definitions\(scope\?: ScopeKey, toolSet\?: ResolvedToolSet\): readonly ToolDefinition\[\];/,
-		why: "面板从全局 definitions 推导 MCP server 与工具数；签名变化会让 server 列表不完整"
+		pattern: /getAll\(scope\?: ScopeKey\): readonly ToolDefinition\[\];|definitions\(scope\?: ScopeKey, toolSet\?: ResolvedToolSet\): readonly ToolDefinition\[\];/,
+		why: "面板从全局 getAll()（0.3.0 起）或 definitions()（旧版）推导 MCP server 与工具数；签名变化会让 server 列表不完整"
 	},
 	{
 		id: "mcp-skill-manager: tools/change",
@@ -712,7 +718,7 @@ export const CONTRACTS = [
 		id: "mcp-skill-manager: connection.fetchRoute",
 		pkg: "@deepseek-ai/dsh-client-connection",
 		file: "lib/types/rpc.d.ts",
-		pattern: /interface ConnectionFetchRoute \{[\s\S]{0,700}?readonly fetch: \(request: Request\) => Promise<Response>;/,
+		pattern: /interface ConnectionFetchRoute \{[\s\S]{0,1400}?readonly fetch: \(request: Request\) => Promise<Response>;/,
 		why: "面板的三个策略路由注册在原生 Connection 精确路由上；字段变化会让请求 404 或绕过鉴权语义"
 	},
 	{
@@ -740,7 +746,7 @@ export const CONTRACTS = [
 		id: "mcp-skill-manager: systemPrompt shadowing",
 		pkg: "@deepseek-ai/dsh-system-prompt",
 		file: "lib/types/index.d.ts",
-		pattern: /section shadows a global section with the same name;/,
+		pattern: /the nearest scope wins, then the latest registration[\s*]+within that scope|section shadows a global section with the same name;/,
 		why: "空 mcp:<server> section 必须遮蔽全局同名 section；遮蔽语义变化会让禁用 server 的 instructions 仍可见"
 	},
 	{
@@ -754,7 +760,7 @@ export const CONTRACTS = [
 		id: "mcp-skill-manager: loader.entry",
 		pkg: "@deepseek-ai/cordis-plugin-loader",
 		file: "lib/types/config/entry.d.ts",
-		pattern: /options: EntryOptions;[\s\S]{0,500}?get disabled\(\): boolean;/,
+		pattern: /options: EntryOptions;[\s\S]{0,1200}?get disabled\(\): boolean;/,
 		why: "读取 serverName/transport/config 与禁用状态依赖 Entry.options 和 disabled；形状变化会让发现结果错误"
 	},
 	{
@@ -840,7 +846,7 @@ export const CONTRACTS = [
 		id: "dsh-memory: tools.register",
 		pkg: "@deepseek-ai/dsh-tools",
 		file: "lib/types/index.d.ts",
-		pattern: /register\(definition: ToolDefinition, options\?: ToolRegistrationOptions\): \(\) => void;/,
+		pattern: /register\(tool: ToolDefinition\): \(\) => void;/,
 		why: "可选 memory_read/search/list/note 工具用该注册口；签名变化会让工具不可见"
 	},
 	{
@@ -1115,7 +1121,18 @@ export function pluginDirs(root = repoRoot) {
  * @returns absolute plugin directories written in this repository.
  */
 export function ownedPluginDirs(root = repoRoot) {
-	return pluginDirs(root).filter((path) => !lstatSync(path).isSymbolicLink());
+	const nonLinked = pluginDirs(root).filter((path) => !lstatSync(path).isSymbolicLink());
+	let tracked;
+	try {
+		tracked = new Set(
+			execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" })
+				.split("\n")
+				.map((line) => line.split("/")[0])
+		);
+	} catch {
+		return nonLinked;
+	}
+	return nonLinked.filter((path) => tracked.has(basename(path)));
 }
 
 /**

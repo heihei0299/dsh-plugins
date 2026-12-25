@@ -35,6 +35,8 @@ function fakeParent(id = "parent-1") {
 	return {
 		id,
 		options: { provider: "cpa", model: "gpt-6.1-sol", reasoningEffort: "xhigh" },
+		// 0.3.0 reads the parent's live model choice from `parent.model.current()`.
+		model: { current: () => ({ provider: "cpa", model: "gpt-6.1-sol", reasoningEffort: "xhigh" }) },
 		session: { header: { id, cwd: "/tmp" }, requestHeader: () => void 0 },
 		ctx: {
 			get: (name) => name === "agentPresets" ? { composedPreset: () => COMPOSED_PARENT_PRESET } : void 0
@@ -172,8 +174,12 @@ test("real SubagentRuntime pins spawn route+preset and keeps fork on the parent 
 	assert.equal(spawnOptions.model, PIN.model);
 	assert.equal(spawnOptions.reasoningEffort, PIN.reasoningEffort);
 	assert.deepEqual(forkOptions, spawnOptions);
-	assert.equal(childSessionMeta(parent, 1, false, carrierOf(spawn).agentPreset).agentPreset, PIN.agentPreset);
-	assert.equal(childSessionMeta(parent, 1, false, carrierOf(fork).agentPreset).agentPreset, COMPOSED_PARENT_PRESET);
+	// 0.3.0 dropped the `isFork` argument from childSessionMeta.
+	const metaFor = (preset) => childSessionMeta.length >= 4
+		? childSessionMeta(parent, 1, false, preset)
+		: childSessionMeta(parent, 1, preset);
+	assert.equal(metaFor(carrierOf(spawn).agentPreset).agentPreset, PIN.agentPreset);
+	assert.equal(metaFor(carrierOf(fork).agentPreset).agentPreset, COMPOSED_PARENT_PRESET);
 
 	// The caller's spec is untouched and disposal removes the decoration.
 	assert.equal(carrierOf(spawnSpec).agentOptions.model, "gpt-6-luna");

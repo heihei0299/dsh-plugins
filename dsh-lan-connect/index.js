@@ -123,11 +123,79 @@ function respond(res, status, body, headers = {}) {
 }
 
 /**
+ * Resolve the native admission function in a scope that can run it.
+ *
+ * In 0.3.0 `connection.admit` reads `this.authentication`, so a caller whose
+ * Context has not injected `connection.authentication` cannot invoke it
+ * through the Cordis service proxy. Borrow the injected scope when the
+ * service exists; older runtimes expose `requestRejection` on `connection`.
+ * Until the injected scope activates, fail closed.
+ * @param ctx - plugin context with `connection` available.
+ * @returns function calling the host's native admission check.
+ */
+function admissionOf(ctx) {
+  const connection = ctx.connection;
+  if (typeof connection?.admit !== 'function') {
+    return request => {
+      const rejection = connection.requestRejection(request);
+      return rejection === undefined ? { peer: true } : { rejection };
+    };
+  }
+  const hasAuthentication = typeof ctx.get === 'function' && ctx.get('connection.authentication', false) !== undefined;
+  if (hasAuthentication && typeof ctx.inject === 'function') {
+    let scope;
+    ctx.inject(['connection.authentication'], injected => {
+      scope = injected;
+    });
+    return request => scope === undefined ? { rejection: 503 } : scope.connection.admit(request);
+  }
+  return request => connection.admit(request);
+}
+
+/**
+ * Ask the native entry-URL providers for a launch-token URL under the
+ * configured root. The Host's Token plugin contributes the process token via
+ * `webserver/entry-url`; this plugin never mints a token or Cookie itself.
+ * @param ctx - plugin context with webServer available.
+ * @param root - credential-free configured Web root.
+ * @returns validated destination URL.
+ */
+function nativeLoginUrl(ctx, root) {
+  if (typeof ctx.connection?.authenticatedUrl === 'function') {
+    const destination = new URL(ctx.connection.authenticatedUrl(root.href));
+    if (destination.origin !== root.origin || destination.pathname !== root.pathname || destination.username || destination.password || destination.hash
+      || destination.searchParams.size !== 1 || destination.searchParams.getAll('token').length !== 1 || !destination.searchParams.get('token')) {
+      throw new Error("unexpected native authentication URL");
+    }
+    return destination;
+  }
+  const entries = [];
+  ctx.emit('webserver/entry-url', root.href, entries);
+  for (const entry of entries) {
+    let destination;
+    try {
+      destination = new URL(entry?.url);
+    } catch {
+      continue;
+    }
+    // Assert the public contract before putting a credential in Location.
+    // Never accept redirect destinations from request headers or parameters.
+    if (destination.origin !== root.origin || destination.pathname !== root.pathname || destination.username || destination.password || destination.hash
+      || destination.searchParams.size !== 1 || destination.searchParams.getAll('token').length !== 1 || !destination.searchParams.get('token')) {
+      continue;
+    }
+    return destination;
+  }
+  throw new Error("unexpected native authentication URL");
+}
+
+/**
  * Deliberately anonymous operator admission, not a second authentication scheme.
  * Native trust checks run first; native token exchange, cookies, API admission,
  * Peers, and WebSocket admission remain untouched.
  */
 export function createEntryHandler(ctx) {
+  const admit = admissionOf(ctx);
   return (req, res) => {
     if (req.method !== 'GET') {
       respond(res, 405, "Use GET to open the LAN entry.\n", { allow: 'GET' });
@@ -135,25 +203,21 @@ export function createEntryHandler(ctx) {
     }
     let destination;
     try {
-      const rejection = ctx.connection.requestRejection(req);
+      const admission = admit({ headers: req.headers, method: req.method, url: req.url, socket: req.socket });
+      const rejection = 'rejection' in admission ? admission.rejection : void 0;
       if (rejection === 403) {
         respond(res, 403, "Forbidden.\n");
         return;
       }
-      // 401 means the native trust fence passed but no live credential exists.
-      // This explicit entry grants access in that case. Fail closed on new statuses.
+      // 401 means the native trust fence passed but no live credential exists;
+      // admission.peer means a live credential already exists. This explicit
+      // entry grants access in both cases. Fail closed on 503 and new statuses.
       if (rejection !== undefined && rejection !== 401) {
         respond(res, 503, "LAN entry unavailable.\n");
         return;
       }
       const root = appRoot(ctx);
-      destination = new URL(ctx.connection.authenticatedUrl(root.href));
-      // Assert the public contract before putting a credential in Location.
-      // Never accept redirect destinations from request headers or parameters.
-      if (destination.origin !== root.origin || destination.pathname !== root.pathname || destination.username || destination.password || destination.hash
-        || destination.searchParams.size !== 1 || destination.searchParams.getAll('token').length !== 1 || !destination.searchParams.get('token')) {
-        throw new Error("unexpected native authentication URL");
-      }
+      destination = nativeLoginUrl(ctx, root);
     } catch {
       // Do not log the error: a changed provider may include a credential in
       // it. Request-driven failures also must not be able to flood the log;
@@ -167,15 +231,17 @@ export function createEntryHandler(ctx) {
 
 /** Register additions only; the listener and Connection are never replaced. */
 export function apply(ctx) {
+  const v3 = typeof ctx.connection?.admit === 'function';
   for (const [service, methods] of [
     ['webServer', ['register', 'getOrigin']],
     ['webApp', ['getAdvertisedUrl']],
-    ['connection', ['requestRejection', 'authenticatedUrl']]
+    ['connection', v3 ? ['admit'] : ['requestRejection', 'authenticatedUrl']]
   ]) {
     for (const method of methods) {
       if (typeof ctx[service]?.[method] !== 'function') throw new Error(`dsh-lan-connect: required public API ${service}.${method} is unavailable`);
     }
   }
+  if (v3 && typeof ctx.emit !== 'function') throw new Error('dsh-lan-connect: required public API ctx.emit is unavailable');
   const reported = new Set();
   /**
    * Emit one fixed diagnostic per distinguishable cause per activation.

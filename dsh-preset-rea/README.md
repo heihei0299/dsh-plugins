@@ -12,7 +12,7 @@
 
 - `dsh-claude-preset`：预设第一行 `claude-code-prompt` 用它，profile 里没装这个包时预设激活会失败。
 - REA CLI 7.0.0 及以上，以及上面四个环境变量指向的引擎。
-- DSH 0.2.2-rc.5。
+- DSH 0.2.2-rc.5 或 0.3.0-rc.2。
 
 ## 安装
 

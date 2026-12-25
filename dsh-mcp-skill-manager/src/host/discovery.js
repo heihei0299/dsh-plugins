@@ -121,7 +121,8 @@ export function globalMcpToolNames(ctx) {
   const tools = service(ctx, 'tools');
   let definitions;
   try {
-    definitions = tools?.definitions?.() ?? [];
+    // 0.3.0 replaced `definitions()` with `getAll()` on ToolsService.
+    definitions = tools?.getAll?.() ?? tools?.definitions?.() ?? [];
   } catch {
     definitions = [];
   }

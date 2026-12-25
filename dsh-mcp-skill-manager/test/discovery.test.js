@@ -54,6 +54,18 @@ test('live tools attribute to a managed server', () => {
   assert.equal(servers[0].status, 'active');
 });
 
+test('live tools read getAll() on 0.3.0 when definitions() is gone', () => {
+  const ctx = context({
+    mcpManager: { list: () => [{ name: 'chrome', status: { state: 'ready' } }] },
+    tools: { getAll: () => [{ name: 'mcp__chrome__open' }] }
+  });
+  const { servers } = discoverServers(ctx);
+  assert.equal(servers.length, 1);
+  assert.equal(servers[0].serverName, 'chrome');
+  assert.deepEqual(servers[0].toolNames, ['mcp__chrome__open']);
+  assert.equal(servers[0].status, 'active');
+});
+
 test('a profile entry for the same name keeps its configuration detail', () => {
   const ctx = context({
     loader: {

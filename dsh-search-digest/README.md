@@ -37,7 +37,7 @@ Registered through `ctx.web.registerSearchProvider()` for search and `ctx.web.re
 
 ## Install
 
-Requires `dsh` (DSH `0.2.2-rc.1`, `0.2.2-rc.2` or `0.2.2-rc.5`) and Node ≥ 22. From the plugin directory:
+Requires `dsh` (DSH `0.2.2-rc.1`, `0.2.2-rc.2`, `0.2.2-rc.5` or `0.3.0-rc.2`) and Node ≥ 22. From the plugin directory:
 
 ```bash
 dsh plugin --profile web add "link:$PWD" --offline

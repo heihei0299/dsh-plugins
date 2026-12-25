@@ -8,6 +8,8 @@ import plugin from '../index.js';
 
 // Explicit opt-in to the installed runtime, not a user's profile or credentials.
 const runtimeRoot = process.env.DSH_TEST_RUNTIME_ROOT;
+const LAUNCH_TOKEN = 'lan-test-launch-token';
+const COOKIE = 'lan-test-cookie=fixture-session';
 
 class ResponseSink extends Writable {
   chunks = [];
@@ -45,14 +47,6 @@ test('installed native authentication, RPC, binary intake and socket admission s
   const native = await import(pathToFileURL(requireRuntime.resolve('@deepseek-ai/dsh-client-connection')).href);
   const ctx = new Context();
   t.after(async () => { await ctx.fiber.dispose(); });
-  const records = new Map();
-  ctx.provide('credentials', {
-    async modifyRecord(key, update) {
-      const next = await update(records.get(key));
-      if (next !== undefined) records.set(key, next);
-      return records.get(key);
-    }
-  });
   const routes = new Map();
   const authority = '192.168.1.62:50020';
   const root = `http://${authority}`;
@@ -72,12 +66,25 @@ test('installed native authentication, RPC, binary intake and socket admission s
   const connection = rawService(ctx, 'connection');
   const nativeApi = routes.get('/api');
   assert.ok(nativeApi);
+
+  // Stand in for the Host's Token provider: it contributes the launch-token URL
+  // through the native `webserver/entry-url` event and verifies the exchanged
+  // cookie through `connection.authentication`. The plugin itself adds neither.
+  let admittedPeer;
+  await ctx.effect(() => connection.authentication.register({
+    authenticate(request) {
+      const cookie = request.headers?.cookie;
+      return cookie === COOKIE ? admittedPeer : void 0;
+    }
+  }), 'lan-test: native credential provider');
+  await ctx.effect(() => ctx.on('webserver/entry-url', (baseUrl, entries) => {
+    const url = new URL(baseUrl);
+    url.searchParams.set('token', LAUNCH_TOKEN);
+    entries.push({ label: 'dsh web', url: url.href, open: true });
+  }), 'lan-test: native entry URL provider');
+
   const headers = { host: authority };
   assert.equal(connection.admit({ headers }).rejection, 401);
-  assert.equal(connection.admitConnection({ headers }).rejection, 401);
-  const initial = new ResponseSink();
-  assert.equal(connection.authorizeIndex(request('/', headers), initial), false);
-  assert.equal(initial.status, 401);
 
   let lan = ctx.plugin(plugin);
   await lan.await();
@@ -86,55 +93,51 @@ test('installed native authentication, RPC, binary intake and socket admission s
   assert.equal(routes.get('/api'), nativeApi);
 
   const forbidden = new ResponseSink();
-  routes.get('/lan').handler(request('/lan', { host: 'attacker.invalid' }), forbidden);
+  await routes.get('/lan').handler(request('/lan', { host: 'attacker.invalid' }), forbidden);
   assert.equal(forbidden.status, 403);
   assert.equal(forbidden.headers.location, undefined);
   const crossOrigin = new ResponseSink();
-  routes.get('/lan').handler(request('/lan', { ...headers, origin: 'http://attacker.invalid' }), crossOrigin);
+  await routes.get('/lan').handler(request('/lan', { ...headers, origin: 'http://attacker.invalid' }), crossOrigin);
   assert.equal(crossOrigin.status, 403);
 
   const entry = new ResponseSink();
-  routes.get('/lan').handler(request('/lan?next=https://attacker.invalid', headers), entry);
+  await routes.get('/lan').handler(request('/lan?next=https://attacker.invalid', headers), entry);
   assert.equal(entry.status, 303);
   assert.equal(entry.headers['set-cookie'], undefined, 'only native authentication may mint the cookie');
   const loginUrl = new URL(entry.headers.location);
   assert.equal(loginUrl.origin, root);
-  assert.equal(loginUrl.searchParams.getAll('token').length, 1);
-  const login = new ResponseSink();
-  assert.equal(connection.authorizeIndex(request(loginUrl.pathname + loginUrl.search, headers), login), false);
-  assert.equal(login.status, 303);
-  assert.equal(login.headers.location, './');
-  assert.match(login.headers['set-cookie'], /HttpOnly/);
-  assert.match(login.headers['set-cookie'], /SameSite=Strict/);
-  const cookie = login.headers['set-cookie'].split(';', 1)[0];
-  const admittedHeaders = { ...headers, cookie };
-  assert.equal(connection.authorizeIndex(request('/', admittedHeaders), new ResponseSink()), true);
+  assert.equal(loginUrl.pathname, '/');
+  assert.equal(loginUrl.searchParams.get('token'), LAUNCH_TOKEN);
+  assert.equal(loginUrl.searchParams.size, 1);
+
+  admittedPeer = connection.createPeer({ principal: { kind: 'owner' } });
+  const admittedHeaders = { ...headers, cookie: COOKIE };
   const admission = connection.admit({ headers: admittedHeaders });
+  assert.equal(admission.peer, admittedPeer);
   assert.equal(admission.peer.principal.kind, 'owner');
-  assert.equal(admission.peer.interactions, 'answer');
-  const socket = connection.admitConnection({ headers: admittedHeaders });
-  assert.equal(socket.peer, admission.peer);
-  await socket.release();
-  assert.equal(connection.admit({ headers: admittedHeaders }).peer, admission.peer);
+  const authenticated = new ResponseSink();
+  await routes.get('/lan').handler(request('/lan', admittedHeaders), authenticated);
+  assert.equal(authenticated.status, 303);
+  assert.equal(authenticated.headers.location, loginUrl.href);
 
   await ctx.effect(() => connection.rpc.intercept('/api', endpoint => endpoint === 'fixture/echo', async (_endpoint, payload, _signal, peer) => {
     assert.equal(peer.principal.kind, 'owner');
     return { ok: true, value: payload };
   }));
   const api = new ResponseSink();
-  await nativeApi.handler(request('/api/fixture/echo', { ...admittedHeaders, 'content-type': 'application/json' }, JSON.stringify({ type: 'client-request', rpcId: 'lan-test', method: 'fixture/echo', payload: { message: 'remote device' } }), 'POST'), api);
+  await nativeApi.handler(request('/api/fixture/echo', { ...admittedHeaders, 'content-type': 'application/json' }, JSON.stringify({ type: 'client-request', rpcId: 'lan-test', method: 'fixture/echo', payload: { message: 'remote device' } }), 'POST'), api, admittedPeer);
   assert.equal(api.status, 200);
   assert.deepEqual(JSON.parse(api.body).result, { ok: true, value: { message: 'remote device' } });
   const noCookie = new ResponseSink();
-  await nativeApi.handler(request('/api/fixture/echo', headers, undefined, 'POST'), noCookie);
-  assert.equal(noCookie.status, 401);
+  await nativeApi.handler(request('/api/fixture/echo', { ...headers, 'content-type': 'application/json' }, JSON.stringify({ type: 'client-request', rpcId: 'lan-test', method: 'fixture/echo', payload: {} }), 'POST'), noCookie);
+  assert.equal(noCookie.status, undefined, 'the native carrier never dispatches without an admitted Peer');
 
   await ctx.effect(() => connection.fetch.register({
     path: '/api/fixture/upload', methods: ['POST'], requestBody: 'streaming',
     fetch: async req => new Response(JSON.stringify({ bytes: (await req.arrayBuffer()).byteLength }), { headers: { 'content-type': 'application/json' } })
   }));
   const upload = new ResponseSink();
-  await nativeApi.handler(request('/api/fixture/upload', { ...admittedHeaders, 'content-type': 'application/octet-stream' }, 'remote bytes', 'POST'), upload);
+  await nativeApi.handler(request('/api/fixture/upload', { ...admittedHeaders, 'content-type': 'application/octet-stream' }, 'remote bytes', 'POST'), upload, admittedPeer);
   assert.equal(upload.status, 200);
   assert.deepEqual(JSON.parse(upload.body), { bytes: 12 });
 
@@ -148,7 +151,7 @@ test('installed native authentication, RPC, binary intake and socket admission s
   assert.equal(routes.has('/lan'), false);
   assert.equal(routes.get('/api'), nativeApi);
   assert.equal(rawService(ctx, 'connection'), connection);
-  assert.equal(connection.authorizeIndex(request('/', admittedHeaders), new ResponseSink()), true, 'disabling the entry does not revoke native cookies');
+  assert.equal(connection.admit({ headers: admittedHeaders }).peer, admittedPeer, 'disabling the entry does not revoke native credentials');
   assert.equal(connection.admit({ headers }).rejection, 401);
   const after = [];
   ctx.emit('webserver/index-inject', after);

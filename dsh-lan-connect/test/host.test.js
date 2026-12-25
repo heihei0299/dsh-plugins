@@ -22,12 +22,10 @@ function fixture(options = {}) {
     }),
     webApp: Object.freeze({ getAdvertisedUrl: () => options.root ?? `http://192.168.1.62:${port}` }),
     connection: Object.freeze({
-      requestRejection(req) { calls.push(['trust', req]); return options.rejection; },
-      authenticatedUrl(base) {
-        calls.push(['authenticate', base]);
-        if (options.authError) throw new Error('fixture credential must never be logged');
-        const url = new URL(base); url.searchParams.set('token', 'test-only-not-a-credential');
-        return options.authUrl ?? url.href;
+      admit(request) {
+        calls.push(['trust', request]);
+        if (options.admission !== undefined) return options.admission;
+        return { rejection: options.rejection ?? 401 };
       }
     }),
     logger: {
@@ -35,7 +33,16 @@ function fixture(options = {}) {
       warn(value) { logs.push({ level: 'warn', message: value }); messages.push(value); }
     },
     effect(fn) { const dispose = fn(); cleanup.push(dispose); return dispose; },
-    on(name, fn) { listeners.set(name, fn); cleanup.push(() => listeners.delete(name)); }
+    on(name, fn) { listeners.set(name, fn); cleanup.push(() => listeners.delete(name)); },
+    emit(...args) {
+      const offset = typeof args[0] === 'string' ? 0 : 1;
+      const [name, base, entries] = args.slice(offset);
+      if (name !== 'webserver/entry-url') return;
+      calls.push(['authenticate', base]);
+      if (options.authError) throw new Error('fixture credential must never be logged');
+      const url = new URL(base); url.searchParams.set('token', 'test-only-not-a-credential');
+      entries.push({ label: 'dsh web', url: options.authUrl ?? url.href });
+    }
   };
   return { ctx, routes, listeners, calls, logs, messages, dispose() { while (cleanup.length) cleanup.pop()(); } };
 }
@@ -80,8 +87,8 @@ test('adds one exact entry and cleans up without touching the listener or Connec
 });
 
 test('trust-approved 401 and existing admissions both enter the native login exchange', () => {
-  for (const rejection of [401, undefined]) {
-    const env = fixture({ rejection });
+  for (const options of [{ rejection: 401 }, { admission: { peer: { principal: { kind: 'owner' } } } }]) {
+    const env = fixture(options);
     const response = invoke(createEntryHandler(env.ctx));
     assert.equal(response.status, 303);
     const location = new URL(response.headers.location);
@@ -100,6 +107,23 @@ test('native 403 stops before token generation', () => {
   assert.equal(response.headers.location, undefined);
   assert.deepEqual(env.calls.map(call => call[0]), ['trust']);
   assertPrivate(response);
+});
+
+test('legacy connection.requestRejection/authenticatedUrl hosts keep the same entry semantics', () => {
+  const env = fixture();
+  env.ctx.connection = Object.freeze({
+    requestRejection() { return 401; },
+    authenticatedUrl(base) {
+      const url = new URL(base); url.searchParams.set('token', 'test-only-not-a-credential');
+      return url.href;
+    }
+  });
+  apply(env.ctx);
+  const response = invoke(createEntryHandler(env.ctx));
+  assert.equal(response.status, 303);
+  assert.equal(new URL(response.headers.location).searchParams.get('token'), 'test-only-not-a-credential');
+  assertPrivate(response);
+  env.dispose();
 });
 
 test('non-GET methods cannot mint login redirects', () => {
@@ -136,7 +160,7 @@ test('configured HTTPS proxy mounts are preserved, without guessing a different 
 
 test('invalid roots, changed authentication contracts and provider failures fail closed without logging credentials', () => {
   const cases = [
-    { rejection: 418 }, { rejection: 401, authError: true },
+    { rejection: 418 }, { rejection: 503 }, { rejection: 401, authError: true },
     ...['file:///tmp/', 'https://user:password@example.test/', 'https://example.test/?token=old', 'https://example.test/#fragment', 'https://example.test/ui'].map(root => ({ root, rejection: 401 })),
     ...['https://attacker.invalid/?token=fixture', 'http://192.168.1.62:50020/other?token=fixture', 'http://192.168.1.62:50020/', 'http://192.168.1.62:50020/?token=', 'http://192.168.1.62:50020/?token=a&token=b', 'http://192.168.1.62:50020/?token=a&next=x', 'http://192.168.1.62:50020/?token=a#hash'].map(authUrl => ({ authUrl, rejection: 401 }))
   ];
@@ -180,7 +204,10 @@ test('uses actual assigned ports, supports IPv6 and marks only the bound candida
 test('missing public contracts fail before registration', () => {
   const env = fixture();
   env.ctx.connection = {};
-  assert.throws(() => apply(env.ctx), /required public API connection.requestRejection/);
+  assert.throws(() => apply(env.ctx), /required public API connection\.admit|required public API connection\.requestRejection/);
+  assert.equal(env.routes.size, 0);
+  env.ctx.connection = { requestRejection() {} };
+  assert.throws(() => apply(env.ctx), /required public API connection.authenticatedUrl/);
   assert.equal(env.routes.size, 0);
 });
 

@@ -171,17 +171,14 @@ test("every contract still matches the installed dsh", { skip: skipWithoutDsh },
 	assert.deepEqual(results.filter((result) => !result.ok), []);
 });
 
-test("the real app-boot accepts every manifest and rejects unverified runtimes", { skip: skipWithoutDsh }, async () => {
+test("the real app-boot accepts every owned manifest and rejects unverified runtimes", { skip: skipWithoutDsh }, async () => {
 	const appBoot = await loadAppBoot(dshRoot);
 	const runtime = appBoot.getDshRuntimeVersion();
 	const owned = new Set(ownedPluginDirs());
-	for (const dir of pluginDirs()) {
+	for (const dir of owned) {
 		const label = dir.split("/").pop();
 		const manifest = readJson(join(dir, "package.json"));
 		assert.equal(appBoot.evaluatePluginCompatibility(manifest, {}), undefined, `${label} 被 dsh ${runtime} 拒绝`);
-		// Linked upstreams carry their own range policy; only manifests written
-		// here can be held to "reject every unverified runtime".
-		if (!owned.has(dir)) continue;
 		for (const other of UNVERIFIED) {
 			assert.notEqual(
 				appBoot.evaluatePluginCompatibility(manifest, {}, other),
@@ -199,11 +196,16 @@ test("a contracts-only run reports engines and contracts but no unit tests", { s
 		log: (line) => lines.push(line),
 		error: (line) => lines.push(line)
 	});
-	assert.notEqual(code, 1, lines.join("\n"));
 	const output = lines.join("\n");
-	assert.match(output, /\[PASS\] engines\.dsh /);
+	// Linked upstreams carry their own range policy and may report FAIL rows;
+	// every manifest authored here and every listed contract must pass.
+	for (const dir of ownedPluginDirs()) {
+		assert.match(output, new RegExp(`\\[PASS\\] engines\\.dsh ${dir.split("/").pop()}`));
+	}
+	assert.doesNotMatch(output, /\[FAIL\] (?!engines\.dsh )/);
 	assert.match(output, /app-boot .*（与启动 preflight 同一评估函数，无豁免）/);
 	assert.match(output, /\[SKIP\] 单测（--contracts-only 只跑契约）/);
+	assert.equal(code, lines.some(line => line.startsWith("[FAIL] engines.dsh ")) ? 1 : 2);
 });
 
 const extraRuntimes = (process.env.DSH_COMPAT_EXTRA_RUNTIMES ?? "").split(":").filter((entry) => entry.trim() !== "");

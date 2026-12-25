@@ -11,11 +11,11 @@
  * roots — the installed `@deepseek-ai/dsh` directory, or an overlay whose
  * `node_modules` resolves it — separated by the platform path delimiter. Every
  * root is exercised separately and reports the `dsh-tools` version it covers,
- * so one run can check each supported release (rc.2 and rc.5).
+ * so one run can check each supported release (rc.2, rc.5 and 0.3.0-rc.2).
  *
  * The test reads no profile or credential, opens no socket, and uses no network:
- * the composition is a bare Cordis context plus the two services the Host
- * injects.
+ * the composition is a bare Cordis context plus the services the Host
+ * injects and the native root the runtime requires.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const SUPPORTED_RUNTIMES = new Set(['0.2.1-rc.2', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.5']);
+const SUPPORTED_RUNTIMES = new Set(['0.2.1-rc.2', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.5', '0.3.0-rc.2']);
 const TOOL_NAME = 'render_smart_ui';
 const hostEntry = new URL('../dist/host/index.js', import.meta.url);
 const roots = (process.env.DSH_TEST_RUNTIME_ROOT ?? '').split(delimiter).map(root => root.trim()).filter(Boolean);
@@ -69,25 +69,36 @@ for (const root of roots) {
     assert.equal(typeof Context, 'function', 'cordis exports its Context constructor');
     assert.equal(typeof prompt.renderPrompt, 'function', 'system-prompt exports renderPrompt');
 
-    // 0.2.2-rc.5 moved execution out of the registry: `tools` no longer accepts a
-    // `mode` (its schema is `z.never()` there) and the native executor became its
-    // own plugin. Mount whichever shape the runtime under test ships.
+    // 0.2.2-rc.5 split execution into a separate native executor plugin;
+    // 0.3.0 folded the batch executor into ToolsService and required a root
+    // registry (`dsh-tool-registry-native`) to be mounted by the host.
+    const isV3 = installed.startsWith('0.3.');
     const executorModule = await importIn(root, '@deepseek-ai/dsh-tool-executor-native').catch(() => null);
+    const nativeRootModule = isV3 ? await importIn(root, '@deepseek-ai/dsh-tool-registry-native') : null;
+    const schemasOf = (tools) => isV3 ? tools.getAll() : tools.schemas();
 
     // A bare context carries nothing: the services the Host injects come from
     // the runtime under test, not from this repository.
     const ctx = new Context();
+    if (isV3) {
+      // 0.3.0 registers prompt admissions through the session projections service.
+      ctx.provide('sessionProjections', { register: async () => ({ stateOf: () => ({}) }) });
+    }
     const promptFork = await ctx.plugin(prompt.default, {});
-    const toolsFork = await ctx.plugin(ToolRuntime, executorModule === null ? { mode: 'native' } : {});
+    const toolsFork = await ctx.plugin(ToolRuntime, isV3 ? {} : (executorModule === null ? { mode: 'native' } : {}));
     const executorFork = executorModule === null
       ? null
       : await ctx.plugin({ inject: executorModule.inject, apply: executorModule.apply });
+    const rootFork = nativeRootModule === null
+      ? null
+      : await ctx.plugin(nativeRootModule);
     t.after(async () => {
+      await rootFork?.dispose();
       await executorFork?.dispose();
       await toolsFork.dispose();
       await promptFork.dispose();
     });
-    assert.deepEqual(ctx.tools.schemas(), [], 'the fresh registry starts empty');
+    assert.deepEqual(schemasOf(ctx.tools), [], 'the fresh registry starts empty');
 
     // Mount the Host exactly as the loader would: Volatile config accessors plus
     // the declared `inject`, so `ctx.effect`, `ctx.tools` and `ctx.systemPrompt`
@@ -101,17 +112,17 @@ for (const root of roots) {
       }),
     });
 
-    const schemas = ctx.tools.schemas();
+    const schemas = schemasOf(ctx.tools);
     assert.deepEqual(schemas.map(schema => schema.name), [TOOL_NAME]);
     assert.deepEqual(Object.keys(schemas[0].parameters.properties), ['document']);
     assert.equal(ctx.tools.get(TOOL_NAME)?.output !== undefined, true, 'the registry sees the output contract');
     assert.match(prompt.renderPrompt(await ctx.systemPrompt.assemble()), new RegExp(TOOL_NAME));
 
     const signal = new AbortController().signal;
-    // rc.5 dispatches a whole model step through the executor; older runtimes
-    // dispatch one call at a time through the registry.
+    // rc.5/0.3.0 dispatch a whole model step through a batch executor; older
+    // runtimes dispatch one call at a time through the registry.
     const runTool = async (callId, args) => {
-      if (executorModule === null) return ctx.tools.execute({ callId, name: TOOL_NAME, arguments: args, signal });
+      if (executorModule === null && !isV3) return ctx.tools.execute({ callId, name: TOOL_NAME, arguments: args, signal });
       const batch = await ctx.tools.execute({
         calls: [{ id: callId, name: TOOL_NAME, arguments: JSON.stringify(args) }],
         signal,
@@ -127,11 +138,11 @@ for (const root of roots) {
     assert.deepEqual(result.meta, { smartui: document }, 'presentationMeta reaches the result meta');
     assert.match(JSON.stringify(result.content), /Runtime integration summary/);
     assert.match(JSON.stringify(result.content), new RegExp(`${document.blocks.length} blocks`));
-    if (executorModule === null) {
+    if (executorModule === null && !isV3) {
       assert.deepEqual(ctx.tools.executionMode({ callId: 'smartui-2', name: TOOL_NAME, arguments: { document }, signal }), { kind: 'parallel' });
     } else {
-      // rc.5 keeps the classifier on the tool definition and schedules inside the
-      // executor, so the service no longer exposes executionMode().
+      // rc.5 and 0.3.0 keep the classifier on the tool definition and schedule
+      // inside the executor, so the service no longer exposes executionMode().
       assert.equal(ctx.tools.get(TOOL_NAME)?.isConcurrencySafe?.({ document }), true, 'the tool still opts into parallel scheduling');
     }
 
@@ -148,7 +159,7 @@ for (const root of roots) {
     // Unloading the plugin must withdraw both registrations it owns.
     await pluginFork.dispose();
     assert.equal(ctx.tools.get(TOOL_NAME), undefined);
-    assert.deepEqual(ctx.tools.schemas(), []);
+    assert.deepEqual(schemasOf(ctx.tools), []);
     assert.doesNotMatch(prompt.renderPrompt(await ctx.systemPrompt.assemble()), new RegExp(TOOL_NAME));
   });
 }

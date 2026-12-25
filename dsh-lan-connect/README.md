@@ -6,8 +6,8 @@
 
 ## 它做什么
 
-1. Host 先调用原生 `connection.requestRejection(req)`：`403` 直接拒绝，`401`（无有效登录态）或 `undefined`（已认证）才继续，其它状态码 `503` 失败关闭。
-2. 用 `webApp.getAdvertisedUrl()` 读取配置的 Web 根（**不接受请求 Host、`X-Forwarded-*`、query 或 `next`**），再调 `connection.authenticatedUrl(root)` 得到登录 URL，并校验同 origin、同 path、无凭据或 fragment、仅一个非空 `token`；`303` 到该 URL，由原生代码校验 token、签发 `HttpOnly; SameSite=Strict` Cookie，再 `303` 回干净的 WebUI。**插件不签发 Cookie、不替换 Connection、不接管 API/WebSocket/上传。**
+1. Host 先调用原生 `connection.admit(request)`（在注入 `connection.authentication` 的作用域内执行）：`403` 直接拒绝，`401`（信任通过但无有效登录态）或 `peer`（已认证）才继续，其它拒绝状态（含 `503`）失败关闭。
+2. 用 `webApp.getAdvertisedUrl()` 读取配置的 Web 根（**不接受请求 Host、`X-Forwarded-*`、query 或 `next`**），再通过原生 `webserver/entry-url` 事件获取由 `BrowserAuth.authenticatedUrl` 生成的登录 URL，并校验同 origin、同 path、无凭据或 fragment、仅一个非空 `token`；`303` 到该 URL，由原生代码校验 token、签发 `HttpOnly; SameSite=Strict` Cookie，再 `303` 回干净的 WebUI。**插件不签发 Cookie、不替换 Connection、不接管 API/WebSocket/上传。**
 
 ## 安全语义
 
@@ -24,7 +24,7 @@
 
 ## 安装
 
-要求 Node ≥22、DSH `0.2.1-rc.2`、`0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2` 或 `0.2.2-rc.5`（门禁只接受这五个版本）与 pnpm；本插件需要构建 client。
+要求 Node ≥22、DSH `0.2.1-rc.2`、`0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.5` 或 `0.3.0-rc.2`（门禁只接受这六个版本）与 pnpm；本插件需要构建 client。
 
 ```bash
 cd dsh-lan-connect

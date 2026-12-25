@@ -1,6 +1,6 @@
 # dsh-plugins
 
-DeepSeek Harness（DSH）插件集合：十一个插件可独立装入 profile，不改 DSH 核心、不另起 Web 服务。需 Node ≥22。`pin-subagent-model`、`dsh-mobile`、`dsh-smartui`、`dsh-lan-connect`、`dsh-history-budget` 的版本门禁接受 `0.2.1-rc.2`、`0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2` 或 `0.2.2-rc.5`，其余六个接受 `0.2.2-rc.1`、`0.2.2-rc.2` 或 `0.2.2-rc.5`。门禁与测试不代替活体验收。
+DeepSeek Harness（DSH）插件集合：十一个插件可独立装入 profile，不改 DSH 核心、不另起 Web 服务。需 Node ≥22。`pin-subagent-model`、`dsh-mobile`、`dsh-smartui`、`dsh-lan-connect`、`dsh-history-budget` 的版本门禁接受 `0.2.1-rc.2`、`0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.5` 或 `0.3.0-rc.2`，其余六个接受 `0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.5` 或 `0.3.0-rc.2`。门禁与测试不代替活体验收。
 
 ## 插件
 
@@ -18,7 +18,7 @@ DeepSeek Harness（DSH）插件集合：十一个插件可独立装入 profile�
 | [dsh-cache-optimizer](<dsh-cache-optimizer/README.md>) | 0.1.0 | 移植 `pi-cache-optimizer`：缓存键兜底、长保留、Anthropic TTL 修复、本地命中统计、compat 诊断与 `fix`/`rollback` | Host，TS 构建 |
 | [dsh-preset-rea](<dsh-preset-rea/README.md>) | 1.0.0 | 复制 `claude-code` 预设并接入 REA 逆向分析 MCP，工具只在选该预设的会话可见 | 纯 patch，无构建 |
 
-`pin-subagent-model`、`dsh-mobile`、`dsh-smartui`、`dsh-lan-connect` 声明 `@deepseek-ai/cordis ~4.0.5 || ~4.1.0`，`dsh-cache-optimizer` 声明 `~4.1.0`；配置、限制与更窄的验证命令见各插件 README。
+`pin-subagent-model`、`dsh-mobile`、`dsh-smartui`、`dsh-lan-connect` 声明 `@deepseek-ai/cordis ~4.0.5 || ~4.1.0 || ~4.2.0`，`dsh-cache-optimizer` 声明 `~4.1.0 || ~4.2.0`；配置、限制与更窄的验证命令见各插件 README。
 
 ## 安装
 
